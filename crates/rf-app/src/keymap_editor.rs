@@ -252,15 +252,9 @@ const MENU_KEYS: &[(&str, &str)] = &[
 /// everywhere (issue 5006: F1 recorded for New tab, and the command palette lost it without a word): (name, keys as shown,
 /// action name). Compared with the listed ones by [`conflicts`]; the page has no rows for them.
 const UNLISTED_KEYS: &[(&str, &str, &str)] = &[
-    ("Komut paleti", "F1", "ToggleCommandPalette"),
-    ("Komut paleti", "Ctrl+Shift+P", "ToggleCommandPalette"),
     ("Aç", "Enter", "OpenSelected"),
-    ("DirectLook'ta aç", "Ctrl+Enter", "OpenInDirectLook"),
-    ("Yinele", "Ctrl+Y", "Redo"),
-    ("Tırnak içinde kopyala", "Ctrl+Alt+C", "CopyPathQuoted"),
     ("Sonraki alana geç", "Tab", "FocusNextPane"),
     ("Önceki alana geç", "Shift+Tab", "FocusPrevPane"),
-    ("Araç çubuğu", "Ctrl+Shift+B", "ToggleToolbar"),
     ("Numaralı sekmeye geç", "Ctrl+1", "SelectTab1"),
     ("Numaralı sekmeye geç", "Ctrl+2", "SelectTab2"),
     ("Numaralı sekmeye geç", "Ctrl+3", "SelectTab3"),
@@ -291,6 +285,7 @@ const UNLISTED_KEYS: &[(&str, &str, &str)] = &[
 /// The other built-in keys (`actions::bind`) of commands Settings' list shows with one shortcut: (keys as shown, action name). A custom
 /// shortcut on them takes them over like the shown ones (issue 6322: Ctrl+R recorded for Recycle Bin, and Refresh lost it without a word).
 const SECOND_KEYS: &[(&str, &str)] = &[
+    ("Ctrl+Shift+P", "ToggleCommandPalette"),
     ("Ctrl+R", "Refresh"),
     ("Ctrl+D", "DeleteItems"),
     ("Ctrl+Insert", "CopyItems"),
@@ -430,10 +425,10 @@ mod tests {
 
     #[test]
     fn the_commands_whose_keys_menus_show_are_commands_settings_lists() {
-        // (the action names a renamed command would no longer match; "Open" and "Redo" are not in Settings' list: they keep their keys)
+        // (the action names a renamed command would no longer match; "Open" is not in Settings' list: it keeps its keys)
         let entries = crate::command_palette::shortcut_entries();
         for (_, action) in super::MENU_KEYS {
-            assert!(entries.iter().any(|(_, _, a)| a == action) || ["OpenSelected", "Redo"].contains(action), "{action}");
+            assert!(entries.iter().any(|(_, _, a)| a == action) || *action == "OpenSelected", "{action}");
         }
     }
 
@@ -530,28 +525,44 @@ mod tests {
         }
     }
 
-    /// Issue 5006: F1 recorded for New tab takes it from the command palette, which Settings' list does not have.
+    /// Issue 5006: a custom shortcut on keys belonging to an unlisted command is reported.
     #[test]
     fn a_custom_shortcut_on_an_unlisted_commands_keys_is_reported() {
         let entries = crate::command_palette::shortcut_entries();
         assert!(super::conflicts(&entries, &|_: &str| None).is_empty());
-        let f1 = |a: &str| (a == "NewTab").then(|| "f1".to_string());
-        let palette = crate::i18n::t("Komut paleti");
-        assert_eq!(super::conflicts(&entries, &f1).get("NewTab"), Some(&palette));
-        // the palette moved by hand in settings.toml: its built-in keys are free
+        let tab1 = |a: &str| (a == "NewTab").then(|| "ctrl-1".to_string());
+        let tab_label = crate::i18n::t("Numaralı sekmeye geç");
+        assert_eq!(super::conflicts(&entries, &tab1).get("NewTab"), Some(&tab_label));
+        // moved by hand in settings.toml: its built-in keys are free
         let moved = |a: &str| match a {
-            "NewTab" => Some("f1".to_string()),
-            "ToggleCommandPalette" => Some("ctrl-alt-k".to_string()),
+            "NewTab" => Some("ctrl-1".to_string()),
+            "SelectTab1" => Some("ctrl-alt-k".to_string()),
             _ => None,
         };
         assert!(super::conflicts(&entries, &moved).is_empty());
         // and a shortcut taken away by hand frees them too
         let gone = |a: &str| match a {
-            "NewTab" => Some("f1".to_string()),
-            "ToggleCommandPalette" => Some(super::cleared_key(a)),
+            "NewTab" => Some("ctrl-1".to_string()),
+            "SelectTab1" => Some(super::cleared_key(a)),
             _ => None,
         };
         assert!(super::conflicts(&entries, &gone).is_empty());
+    }
+
+    /// Issue 6322: the five commands missing from Settings › Keyboard shortcuts now have rows.
+    #[test]
+    fn issue_6322_commands_are_listed_on_the_shortcuts_page() {
+        let entries = crate::command_palette::shortcut_entries();
+        for (keys, action) in [
+            ("F1", "ToggleCommandPalette"),
+            ("Ctrl+Enter", "OpenInDirectLook"),
+            ("Ctrl+Y", "Redo"),
+            ("Ctrl+Alt+C", "CopyPathQuoted"),
+            ("Ctrl+Shift+B", "ToggleToolbar"),
+        ] {
+            assert!(entries.iter().any(|(_, k, a)| *k == keys && a == action), "missing {keys} ({action})");
+        }
+        assert!(super::SECOND_KEYS.contains(&("Ctrl+Shift+P", "ToggleCommandPalette")));
     }
 
     /// The table's keys are what `actions::bind` binds, and its commands are ones Settings' list does not have.
