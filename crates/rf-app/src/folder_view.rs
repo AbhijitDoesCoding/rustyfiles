@@ -11244,6 +11244,12 @@ impl FolderView {
         self.pending_rename = true;
     }
 
+    /// Cancels any delayed slow-click or queued inline rename so actions like Delete keep dialog focus (#8703).
+    pub(crate) fn cancel_pending_rename(&mut self) {
+        self.slow_click = None;
+        self.pending_rename = false;
+    }
+
     /// A new item was created; select it and, when `open_rename` is set (Settings › "Rename a new item right away"), start its
     /// rename box as soon as the watcher lists it (discussion 2907). Off, the new item is only selected.
     pub(crate) fn expect_new_item(&mut self, name: Option<String>, open_rename: bool, cx: &mut Context<Self>) {
@@ -17360,11 +17366,16 @@ impl Render for FolderView {
             })
             .detach();
         }
-        if std::mem::take(&mut self.pending_rename) {
+        if std::mem::take(&mut self.pending_rename)
+            && should_open_pending_rename(crate::prompt::is_open_over(window, cx), crate::fluent_menu::is_open(cx))
+        {
             // Create the editor now, but focus it on the next frame: a focus target that is not
             // part of the frame being drawn gets dropped by GPUI.
             self.begin_rename(window, cx);
             cx.on_next_frame(window, |this, window, cx| {
+                if !should_open_pending_rename(crate::prompt::is_open_over(window, cx), crate::fluent_menu::is_open(cx)) {
+                    return;
+                }
                 if let Some((_, inp)) = this.renaming.clone() {
                     inp.focus(window, cx);
                 }
@@ -18617,6 +18628,11 @@ mod extend_selection_tests {
         // near the end it stops at the last item rather than past it
         assert_eq!(selected(95, 99, 100), ((95..100).collect(), 99));
     }
+}
+
+/// Returns whether a queued inline rename may open without stealing focus from a dialog or menu (#8703).
+fn should_open_pending_rename(dialog_open_over: bool, menu_open: bool) -> bool {
+    !dialog_open_over && !menu_open
 }
 
 fn is_second_click(click_count: usize) -> bool {
@@ -21142,6 +21158,19 @@ fn prefetchable_picture(e: &Entry) -> bool {
 #[cfg(windows)]
 pub(crate) fn is_photo(ext: &str) -> bool {
     ["jpg", "jpeg", "png"].iter().any(|e| ext.eq_ignore_ascii_case(e))
+}
+
+#[cfg(test)]
+mod pending_rename_tests {
+    use super::should_open_pending_rename;
+
+    #[test]
+    fn pending_rename_waits_for_dialogs_and_menus() {
+        assert!(should_open_pending_rename(false, false));
+        assert!(!should_open_pending_rename(true, false));
+        assert!(!should_open_pending_rename(false, true));
+        assert!(!should_open_pending_rename(true, true));
+    }
 }
 
 #[cfg(all(test, windows))]

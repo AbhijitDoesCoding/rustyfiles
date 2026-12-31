@@ -1292,6 +1292,8 @@ impl FolderView {
 
     /// Deletes the selection, asking first per Settings → "Confirm before deleting".
     pub fn delete_selected(&mut self, permanent: bool, window: &mut Window, cx: &mut Context<Self>) {
+        // Cancel a pending slow-click or queued rename before opening a delete confirmation dialog (#8703).
+        self.cancel_pending_rename();
         #[cfg(windows)]
         if self.location().cloud_address().is_some() {
             let Some(target) = self.cloud_target() else { return };
